@@ -182,7 +182,7 @@ async function extractYoutubeTitle(url, ytRunner, ffmpegCmd) {
       "--skip-download",
       "--no-check-certificates",
       "--force-ipv4",
-      "--extractor-args", "youtube:player_client=ios",
+
       url
     ];
     if (ffmpegCmd && !ffmpegCmd.startsWith("python")) {
@@ -219,7 +219,7 @@ async function downloadYoutubeAudio(url, jobDir, ytRunner, ffmpegCmd) {
     "--print", "after_move:filepath",
     "--no-check-certificates",
     "--force-ipv4",
-    "--extractor-args", "youtube:player_client=ios",
+
     url
   ];
   if (ffmpegCmd && !ffmpegCmd.startsWith("python")) {
@@ -324,51 +324,145 @@ function parseWavMonoFloat32(buffer) {
   return { samples: out, sampleRate };
 }
 
+function movingAverage(values, radius) {
+  if (!values.length) return [];
+  const out = new Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    let sum = 0;
+    let count = 0;
+    const from = Math.max(0, i - radius);
+    const to = Math.min(values.length - 1, i + radius);
+    for (let j = from; j <= to; j++) {
+      sum += values[j];
+      count++;
+    }
+    out[i] = count ? (sum / count) : 0;
+  }
+  return out;
+}
+
+function percentile(values, q) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const pos = Math.max(0, Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1))));
+  return sorted[pos];
+}
+
+function normalize(values) {
+  let maxV = 0;
+  for (const v of values) {
+    if (v > maxV) maxV = v;
+  }
+  if (!maxV) return values.map(() => 0);
+  return values.map((v) => v / maxV);
+}
+
+function positiveFlux(values) {
+  const out = new Array(values.length).fill(0);
+  for (let i = 1; i < values.length; i++) {
+    const d = values[i] - values[i - 1];
+    out[i] = d > 0 ? d : 0;
+  }
+  return out;
+}
+
 function buildBeatmapFromSamples(samples, sampleRate, title) {
-  const frameSize = Math.floor(sampleRate * 0.02);
-  const hop = Math.floor(sampleRate * 0.01);
-  const energies = [];
+  const frameSize = Math.max(256, Math.floor(sampleRate * 0.02));
+  const hop = Math.max(128, Math.floor(sampleRate * 0.01));
+  const energy = [];
+  const transient = [];
+  const lowBand = [];
+
+  const dt = 1 / sampleRate;
+  const lowCutHz = 180;
+  const rc = 1 / (2 * Math.PI * lowCutHz);
+  const lowAlpha = dt / (rc + dt);
+
+  let low = 0;
+  let prev = 0;
 
   for (let i = 0; i + frameSize < samples.length; i += hop) {
-    let sum = 0;
+    let sumE = 0;
+    let sumT = 0;
+    let sumL = 0;
+
     for (let j = 0; j < frameSize; j++) {
-      const v = samples[i + j];
-      sum += v * v;
+      const x = samples[i + j];
+      const d = x - prev;
+      prev = x;
+
+      low += lowAlpha * (x - low);
+      const high = x - low;
+
+      sumE += x * x;
+      sumT += (d * d) + (high * high * 0.5);
+      sumL += low * low;
     }
-    energies.push(sum / frameSize);
+
+    energy.push(sumE / frameSize);
+    transient.push(sumT / frameSize);
+    lowBand.push(sumL / frameSize);
   }
 
-  let maxE = 0;
-  for (const e of energies) {
-    if (e > maxE) maxE = e;
-  }
-  const norm = energies.map((e) => (maxE ? e / maxE : 0));
+  const nEnergy = normalize(energy);
+  const nTransient = normalize(transient);
+  const nLowBand = normalize(lowBand);
 
-  const peaks = [];
-  const threshold = 0.22;
-  const minGapFrames = 8;
-  for (let i = 1; i < norm.length - 1; i++) {
-    if (norm[i] > threshold && norm[i] > norm[i - 1] && norm[i] > norm[i + 1]) {
-      if (peaks.length === 0 || (i - peaks[peaks.length - 1]) >= minGapFrames) {
-        peaks.push(i);
-      }
-    }
+  const fEnergy = positiveFlux(nEnergy);
+  const fTransient = positiveFlux(nTransient);
+  const fLowBand = positiveFlux(nLowBand);
+
+  const novelty = new Array(fEnergy.length);
+  for (let i = 0; i < novelty.length; i++) {
+    novelty[i] = (fTransient[i] * 0.55) + (fEnergy[i] * 0.25) + (fLowBand[i] * 0.35);
   }
 
-  const notes = [];
-  for (const p of peaks) {
-    const tSec = (p * hop) / sampleRate;
-    const tMs = Math.round(tSec * 1000);
+  const localAvg = movingAverage(novelty, 6);
+  const globalFloor = percentile(novelty, 0.65);
+  const minGapFrames = Math.max(6, Math.round((0.07 * sampleRate) / hop));
+
+  const candidates = [];
+  let lastPeak = -1_000_000;
+  let lowToggle = 0;
+  let highToggle = 0;
+
+  for (let i = 1; i < novelty.length - 1; i++) {
+    const score = novelty[i];
+    const dynThreshold = Math.max(globalFloor * 0.72, localAvg[i] * 1.35);
+    const isPeak = score > dynThreshold && score > novelty[i - 1] && score >= novelty[i + 1];
+    if (!isPeak) continue;
+    if ((i - lastPeak) < minGapFrames) continue;
+
+    const tMs = Math.round(((i * hop) / sampleRate) * 1000);
     if (tMs < 600) continue;
 
-    const r = (tMs / 137) % 1;
-    let lane = 0;
-    if (r < 0.25) lane = 0;
-    else if (r < 0.50) lane = 1;
-    else if (r < 0.75) lane = 2;
-    else lane = 3;
-    notes.push({ t: tMs, lane });
+    const lowImpact = fLowBand[i] * 1.2;
+    const highImpact = fTransient[i] + (fEnergy[i] * 0.45);
+
+    let lane;
+    if (lowImpact >= highImpact) {
+      lane = lowToggle % 2 === 0 ? 0 : 1;
+      lowToggle++;
+    } else {
+      lane = highToggle % 2 === 0 ? 2 : 3;
+      highToggle++;
+    }
+
+    candidates.push({ t: tMs, lane, strength: score });
+    lastPeak = i;
   }
+
+  const durationSec = samples.length / sampleRate;
+  const maxNotes = Math.max(160, Math.floor(durationSec * 4.5));
+  let selected = candidates;
+  if (candidates.length > maxNotes) {
+    selected = [...candidates]
+      .sort((a, b) => b.strength - a.strength)
+      .slice(0, maxNotes)
+      .sort((a, b) => a.t - b.t);
+  }
+
+  const notes = selected.map((n) => ({ t: n.t, lane: n.lane }));
 
   return {
     version: 1,

@@ -82,6 +82,46 @@ let stats = {
   maxCombo: 0,
 };
 
+let comboFxTier = 0;
+
+const COMBO_FX_CLASSES = ["comboFx25", "comboFx50", "comboFx75", "comboFx100"];
+
+function ensureLaneLightningDecor() {
+  for (const laneEl of lanesEls) {
+    if (!laneEl || laneEl.querySelector(".laneLightning")) continue;
+    const wrap = document.createElement("div");
+    wrap.className = "laneLightning";
+    for (let i = 0; i < 6; i++) {
+      const bolt = document.createElement("div");
+      bolt.className = "bolt";
+      wrap.appendChild(bolt);
+    }
+    laneEl.appendChild(wrap);
+  }
+}
+
+function getComboFxTier(combo) {
+  if (combo >= 100) return 4;
+  if (combo >= 75) return 3;
+  if (combo >= 50) return 2;
+  if (combo >= 25) return 1;
+  return 0;
+}
+
+function syncComboFxByCombo(combo) {
+  const nextTier = getComboFxTier(combo);
+  if (!els.game) {
+    comboFxTier = nextTier;
+    return;
+  }
+  if (nextTier === comboFxTier) return;
+  els.game.classList.remove(...COMBO_FX_CLASSES);
+  if (nextTier > 0) {
+    els.game.classList.add(COMBO_FX_CLASSES[nextTier - 1]);
+  }
+  comboFxTier = nextTier;
+}
+
 function ensureYoutubeControls() {
   if (els.ytUrl && els.btnYouTubeMap) return;
 
@@ -209,6 +249,8 @@ function resetRunState() {
   stopAudioNode();
   cancelAnimationFrame(rafId);
   rafId = null;
+  comboFxTier = -1;
+  syncComboFxByCombo(0);
 
   els.timeFill.style.width = "0%";
   els.timeText.textContent = `0:00 / ${audioBuffer ? fmtTime(audioBuffer.duration) : "0:00"}`;
@@ -343,11 +385,15 @@ function triggerHitVisual(lane, judge) {
   const laneEl = lanesEls[lane];
   if (!laneEl) return;
 
-  laneEl.classList.remove("hit");
+  laneEl.classList.remove("hit", "impact-perfect", "impact-good", "impact-bad");
   // Force reflow so repeated hits retrigger animation.
   void laneEl.offsetWidth;
   laneEl.classList.add("hit");
+  if (judge === "perfect") laneEl.classList.add("impact-perfect");
+  else if (judge === "good") laneEl.classList.add("impact-good");
+  else laneEl.classList.add("impact-bad");
   setTimeout(() => laneEl.classList.remove("hit"), 160);
+  setTimeout(() => laneEl.classList.remove("impact-perfect", "impact-good", "impact-bad"), 220);
 
   const hitY = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hitY")) || 520;
   const burst = document.createElement("div");
@@ -355,7 +401,35 @@ function triggerHitVisual(lane, judge) {
   burst.style.top = `${hitY - 18}px`;
   laneEl.appendChild(burst);
 
+  const ring = document.createElement("div");
+  ring.className = `hitRing ${LANE_CLASS[lane]} ${judge}`;
+  ring.style.top = `${hitY - 15}px`;
+  laneEl.appendChild(ring);
+
+  const sparkCount = judge === "perfect" ? 8 : judge === "good" ? 5 : 3;
+  for (let i = 0; i < sparkCount; i++) {
+    const spark = document.createElement("div");
+    spark.className = `hitSpark ${LANE_CLASS[lane]} ${judge}`;
+    spark.style.top = `${hitY - 6}px`;
+    spark.style.setProperty("--dx", `${(Math.random() * 60 - 30).toFixed(1)}px`);
+    spark.style.setProperty("--dy", `${(-28 - Math.random() * 55).toFixed(1)}px`);
+    spark.style.setProperty("--rot", `${(Math.random() * 110 - 55).toFixed(1)}deg`);
+    spark.style.setProperty("--dur", `${Math.round(230 + Math.random() * 160)}ms`);
+    laneEl.appendChild(spark);
+    setTimeout(() => spark.remove(), 420);
+  }
+
   setTimeout(() => burst.remove(), 260);
+  setTimeout(() => ring.remove(), 320);
+}
+
+function animateHitNote(note, judge) {
+  if (!note || !note.el) return;
+  const el = note.el;
+  el.classList.add("hitNote", `hit-${judge}`);
+  setTimeout(() => {
+    if (el.isConnected) el.remove();
+  }, 190);
 }
 
 function addScore(judge) {
@@ -365,6 +439,7 @@ function addScore(judge) {
   if (judge === "miss" || judge === "ghost") {
     stats.combo = 0;
     stats.mult = 1;
+    syncComboFxByCombo(stats.combo);
     return;
   }
 
@@ -385,6 +460,7 @@ function addScore(judge) {
   else if (stats.combo === 50) showComboPopup(50);
   else if (stats.combo === 75) showComboPopup(75);
   else if (stats.combo === 100) showComboPopup(100);
+  syncComboFxByCombo(stats.combo);
 }
 
 function showComboPopup(num) {
@@ -537,6 +613,8 @@ function finishSong() {
   stopAudioNode();
   cancelAnimationFrame(rafId);
   rafId = null;
+  comboFxTier = -1;
+  syncComboFxByCombo(0);
 
   // any remaining active notes count as miss
   for (const n of activeNotes.values()) {
@@ -739,8 +817,7 @@ function handleKeyDown(e) {
     best.n.judged = true;
     best.n.hit = true;
 
-    // remove
-    if (best.n.el) best.n.el.remove();
+    animateHitNote(best.n, judge);
     activeNotes.delete(best.n.id);
   } else {
     // "ghost tap" or "bad hit" - break combo
@@ -791,8 +868,148 @@ async function loadSampleBeatmap() {
   enableButtons();
 }
 
-// --- Auto Map (simple onset-ish detector) ---
-// This is intentionally simple (not production-grade), but helps testing quickly.
+function movingAverage(values, radius) {
+  if (!values.length) return [];
+  const out = new Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    let sum = 0;
+    let count = 0;
+    const from = Math.max(0, i - radius);
+    const to = Math.min(values.length - 1, i + radius);
+    for (let j = from; j <= to; j++) {
+      sum += values[j];
+      count++;
+    }
+    out[i] = count ? (sum / count) : 0;
+  }
+  return out;
+}
+
+function percentile(values, q) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const pos = Math.max(0, Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1))));
+  return sorted[pos];
+}
+
+function normalize(values) {
+  let maxV = 0;
+  for (const v of values) {
+    if (v > maxV) maxV = v;
+  }
+  if (!maxV) return values.map(() => 0);
+  return values.map((v) => v / maxV);
+}
+
+function positiveFlux(values) {
+  const out = new Array(values.length).fill(0);
+  for (let i = 1; i < values.length; i++) {
+    const d = values[i] - values[i - 1];
+    out[i] = d > 0 ? d : 0;
+  }
+  return out;
+}
+
+function detectPercussiveNotes(samples, sampleRate) {
+  const frameSize = Math.max(256, Math.floor(sampleRate * 0.02));
+  const hop = Math.max(128, Math.floor(sampleRate * 0.01));
+  const energy = [];
+  const transient = [];
+  const lowBand = [];
+
+  const dt = 1 / sampleRate;
+  const lowCutHz = 180;
+  const rc = 1 / (2 * Math.PI * lowCutHz);
+  const lowAlpha = dt / (rc + dt);
+
+  let low = 0;
+  let prev = 0;
+
+  for (let i = 0; i + frameSize < samples.length; i += hop) {
+    let sumE = 0;
+    let sumT = 0;
+    let sumL = 0;
+
+    for (let j = 0; j < frameSize; j++) {
+      const x = samples[i + j];
+      const d = x - prev;
+      prev = x;
+
+      low += lowAlpha * (x - low);
+      const high = x - low;
+
+      sumE += x * x;
+      sumT += (d * d) + (high * high * 0.5);
+      sumL += low * low;
+    }
+
+    energy.push(sumE / frameSize);
+    transient.push(sumT / frameSize);
+    lowBand.push(sumL / frameSize);
+  }
+
+  const nEnergy = normalize(energy);
+  const nTransient = normalize(transient);
+  const nLowBand = normalize(lowBand);
+
+  const fEnergy = positiveFlux(nEnergy);
+  const fTransient = positiveFlux(nTransient);
+  const fLowBand = positiveFlux(nLowBand);
+
+  const novelty = new Array(fEnergy.length);
+  for (let i = 0; i < novelty.length; i++) {
+    novelty[i] = (fTransient[i] * 0.55) + (fEnergy[i] * 0.25) + (fLowBand[i] * 0.35);
+  }
+
+  const localAvg = movingAverage(novelty, 6);
+  const globalFloor = percentile(novelty, 0.65);
+  const minGapFrames = Math.max(6, Math.round((0.07 * sampleRate) / hop));
+
+  const candidates = [];
+  let lastPeak = -1_000_000;
+  let lowToggle = 0;
+  let highToggle = 0;
+
+  for (let i = 1; i < novelty.length - 1; i++) {
+    const score = novelty[i];
+    const dynThreshold = Math.max(globalFloor * 0.72, localAvg[i] * 1.35);
+    const isPeak = score > dynThreshold && score > novelty[i - 1] && score >= novelty[i + 1];
+    if (!isPeak) continue;
+    if ((i - lastPeak) < minGapFrames) continue;
+
+    const tMs = Math.round(((i * hop) / sampleRate) * 1000);
+    if (tMs < 600) continue;
+
+    const lowImpact = fLowBand[i] * 1.2;
+    const highImpact = fTransient[i] + (fEnergy[i] * 0.45);
+
+    let lane;
+    if (lowImpact >= highImpact) {
+      lane = lowToggle % 2 === 0 ? 0 : 1;
+      lowToggle++;
+    } else {
+      lane = highToggle % 2 === 0 ? 2 : 3;
+      highToggle++;
+    }
+
+    candidates.push({ t: tMs, lane, strength: score });
+    lastPeak = i;
+  }
+
+  const durationSec = samples.length / sampleRate;
+  const maxNotes = Math.max(160, Math.floor(durationSec * 4.5));
+  let selected = candidates;
+  if (candidates.length > maxNotes) {
+    selected = [...candidates]
+      .sort((a, b) => b.strength - a.strength)
+      .slice(0, maxNotes)
+      .sort((a, b) => a.t - b.t);
+  }
+
+  return selected.map((n) => ({ t: n.t, lane: n.lane }));
+}
+
+// --- Auto Map (percussion-aware onset detector) ---
 async function autoMapFromAudio() {
   if (!audioBuffer) {
     setStatus("Carregue uma música antes de usar Auto Map.");
@@ -804,60 +1021,12 @@ async function autoMapFromAudio() {
   // Use mono mix
   const ch0 = audioBuffer.getChannelData(0);
   const ch1 = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : null;
-  const sampleRate = audioBuffer.sampleRate;
 
   const mix = new Float32Array(ch0.length);
   for (let i = 0; i < mix.length; i++) {
     mix[i] = ch1 ? (ch0[i] + ch1[i]) * 0.5 : ch0[i];
   }
-
-  // compute short-time energy
-  const frameSize = Math.floor(sampleRate * 0.02);  // 20ms
-  const hop = Math.floor(sampleRate * 0.01);        // 10ms
-  const energies = [];
-  for (let i = 0; i + frameSize < mix.length; i += hop) {
-    let sum = 0;
-    for (let j = 0; j < frameSize; j++) {
-      const v = mix[i + j];
-      sum += v * v;
-    }
-    energies.push(sum / frameSize);
-  }
-
-  // normalize + pick peaks above threshold
-  let maxE = 0;
-  for (const e of energies) if (e > maxE) maxE = e;
-  const norm = energies.map(e => (maxE ? e / maxE : 0));
-
-  const peaks = [];
-  const threshold = 0.22;        // adjust if too many/few notes
-  const minGapFrames = 8;        // ~80ms
-  for (let i = 1; i < norm.length - 1; i++) {
-    if (norm[i] > threshold && norm[i] > norm[i-1] && norm[i] > norm[i+1]) {
-      if (peaks.length === 0 || (i - peaks[peaks.length - 1]) >= minGapFrames) {
-        peaks.push(i);
-      }
-    }
-  }
-
-  // map peaks to lanes with a simple pattern
-  const notesOut = [];
-  let lane = 0;
-  for (const p of peaks) {
-    const tSec = (p * hop) / sampleRate;
-    const tMs = Math.round(tSec * 1000);
-    // skip first 600ms
-    if (tMs < 600) continue;
-
-    // pseudo variety
-    const r = (tMs / 137) % 1;
-    if (r < 0.25) lane = 0;
-    else if (r < 0.50) lane = 1;
-    else if (r < 0.75) lane = 2;
-    else lane = 3;
-
-    notesOut.push({ t: tMs, lane });
-  }
+  const notesOut = detectPercussiveNotes(mix, audioBuffer.sampleRate);
 
   beatmap = {
     version: 1,
@@ -986,6 +1155,7 @@ document.addEventListener("keydown", handleKeyDown);
 
 // init
 ensureYoutubeControls();
+ensureLaneLightningDecor();
 
 
 setStatus("Carregue uma música ou use YouTube.");
