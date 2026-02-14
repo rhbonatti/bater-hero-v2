@@ -42,6 +42,10 @@ const els = {
   timeText: $("#timeText"),
   comboPopup: $("#comboPopup"),
   maxCombo: $("#maxCombo"),
+
+  btnRanking: $("#btnRanking"),
+  rankingModal: $("#rankingModal"),
+  btnCloseRanking: $("#btnCloseRanking"),
 };
 
 const lanesEls = $$(".lane");
@@ -139,7 +143,7 @@ function ensureYoutubeControls() {
       <input id="ytUrl" type="text" placeholder="https://www.youtube.com/watch?v=..." />
       <button id="btnYouTubeMap" class="btn secondary">Gerar Beatmap YouTube</button>
     </div>
-    <div class="hint">Requer backend local com yt-dlp + ffmpeg.</div>
+
   `;
 
   statusRow.parentElement.insertBefore(row, statusRow);
@@ -1097,6 +1101,58 @@ async function generateBeatmapFromYoutube() {
     if (els.btnYouTubeMap) els.btnYouTubeMap.disabled = false;
   }
 }
+
+
+function showRanking() {
+  const modal = els.rankingModal;
+  if (!modal) return;
+  
+  const body = modal.querySelector(".modal-body");
+  
+  // Mock data (simulando carregamento)
+  const rankingData = [
+    { name: "DrumMaster", score: 15450, acc: "98%" },
+    { name: "RhythmKing", score: 12800, acc: "95%" },
+    { name: "BeatKeeper", score: 10200, acc: "92%" },
+    { name: "Novice", score: 5300, acc: "85%" },
+    { name: "Newbie", score: 2100, acc: "70%" },
+  ];
+
+  let html = `
+    <table style="width:100%; text-align:left; border-collapse: collapse; color: var(--text);">
+      <thead style="color: var(--muted); font-size: 13px;">
+        <tr style="border-bottom: 1px solid rgba(255,255,255,0.1);">
+          <th style="padding: 8px;">#</th>
+          <th style="padding: 8px;">Nome</th>
+          <th style="padding: 8px;">Pontos</th>
+          <th style="padding: 8px;">Precisão</th>
+        </tr>
+      </thead>
+      <tbody style="font-size: 14px;">
+  `;
+  
+  rankingData.forEach((r, i) => {
+    html += `
+      <tr style="border-bottom: 1px solid rgba(255,255,255,0.05);">
+        <td style="padding: 8px; color: var(--muted);">${i+1}</td>
+        <td style="padding: 8px; font-weight: bold;">${r.name}</td>
+        <td style="padding: 8px;">${r.score.toLocaleString()}</td>
+        <td style="padding: 8px;">${r.acc}</td>
+      </tr>
+    `;
+  });
+  
+  html += `</tbody></table>`;
+  
+  if (body) body.innerHTML = html;
+  
+  modal.classList.remove("hidden");
+}
+
+function hideRanking() {
+  if (els.rankingModal) els.rankingModal.classList.add("hidden");
+}
+
 // --- Events ---
 els.audioFile.addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
@@ -1165,5 +1221,18 @@ if (els.btnYouTubeMap) {
   });
   refreshYoutubeDepsStatus();
 }
+
+if (els.btnRanking) {
+  els.btnRanking.addEventListener("click", showRanking);
+}
+if (els.btnCloseRanking) {
+  els.btnCloseRanking.addEventListener("click", hideRanking);
+}
+if (els.rankingModal) {
+  els.rankingModal.addEventListener("click", (e) => {
+    if (e.target === els.rankingModal) hideRanking();
+  });
+}
+
 enableButtons();
 updateHUD();

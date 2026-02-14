@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css?v=20260214c" />
   <link rel="stylesheet" href="diff.css?v=20260214c" />
   <link rel="stylesheet" href="combo.css?v=20260214c" />
+  <link rel="stylesheet" href="modal.css?v=20260214a" />
 </head>
 <body>
   <header class="topbar">
@@ -19,6 +20,8 @@
     </div>
 
     <div class="controls">
+      <button id="btnRanking" class="btn">Ranking</button>
+
       <label class="btn">
         <input id="audioFile" type="file" accept="audio/*" hidden />
         Carregar Música
@@ -135,6 +138,19 @@
       </div>
     </section>
   </main>
+
+  <div id="rankingModal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Ranking Global</h3>
+        <button id="btnCloseRanking" class="btn close-btn">×</button>
+      </div>
+      <div class="modal-body">
+        <p>Em breve: Ranking dos melhores jogadores!</p>
+        <!-- Futuramente aqui entrara a lista de pontuacoes -->
+      </div>
+    </div>
+  </div>
 
   <script src="main.js?v=20260214c"></script>
 </body>
