@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Drum Hero (Web)</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="diff.css" />
+  <link rel="stylesheet" href="combo.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">🥁</div>
+      <div>
+        <div class="title">Drum Hero</div>
+        <div class="subtitle">Estilo Guitar Hero • Trilha real • Web Audio</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <label class="btn">
+        <input id="audioFile" type="file" accept="audio/*" hidden />
+        Carregar Música
+      </label>
+
+      <button id="btnAutoMap" class="btn secondary" title="Gera um mapa simples baseado em picos do áudio">Auto Map</button>
+
+      <div class="diff-select hidden" id="diffSelect">
+        <span>Dificuldade:</span>
+        <button class="btn tiny" data-diff="easy">Fácil</button>
+        <button class="btn tiny" data-diff="medium">Médio</button>
+        <button class="btn tiny active" data-diff="hard">Difícil</button>
+      </div>
+
+      <button id="btnStart" class="btn primary" disabled>▶️ Start</button>
+      <button id="btnPause" class="btn" disabled>⏸️ Pause</button>
+      <button id="btnRestart" class="btn" disabled>↻ Restart</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="left">
+      <div class="panel">
+        <h2>Info</h2>
+
+
+
+        <div class="row">
+          <div class="label">Teclas</div>
+          <div class="keymap">
+            <div class="keychip red">A</div>
+            <div class="keychip yellow">S</div>
+            <div class="keychip blue">K</div>
+            <div class="keychip green">L</div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="label">Status</div>
+          <div id="status" class="status">Carregue uma música e um beatmap.</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Placar</h2>
+        <div class="scoreGrid">
+          <div class="stat">
+            <div class="statLabel">Pontos</div>
+            <div id="score" class="statValue">0</div>
+          </div>
+          <div class="stat">
+            <div class="statLabel">Combo</div>
+            <div id="combo" class="statValue">0</div>
+          </div>
+          <div class="stat">
+            <div class="statLabel">Mult</div>
+            <div id="mult" class="statValue">x1</div>
+          </div>
+          <div class="stat">
+            <div class="statLabel">Max Combo</div>
+            <div id="maxCombo" class="statValue">0</div>
+          </div>
+          <div class="stat">
+            <div class="statLabel">Precisão</div>
+            <div id="acc" class="statValue">0%</div>
+          </div>
+        </div>
+
+        <div class="judges">
+          <div class="judge">Perfeito: <span id="jPerfect">0</span></div>
+          <div class="judge">Bom: <span id="jGood">0</span></div>
+          <div class="judge">Ruim: <span id="jBad">0</span></div>
+          <div class="judge">Errou: <span id="jMiss">0</span></div>
+        </div>
+
+        <div id="lastJudge" class="lastJudge">—</div>
+      </div>
+    </section>
+
+    <section class="right">
+      <div class="gameWrap">
+        <div class="gameHUD">
+          <div class="songName" id="songName">Sem música</div>
+          <div class="timeLine">
+            <div id="timeFill" class="timeFill"></div>
+          </div>
+          <div class="smallText" id="timeText">0:00 / 0:00</div>
+        </div>
+
+        <div id="game" class="game">
+          <div class="lane red" data-lane="0"><div class="laneLabel">A</div></div>
+          <div class="lane yellow" data-lane="1"><div class="laneLabel">S</div></div>
+          <div class="lane blue" data-lane="2"><div class="laneLabel">K</div></div>
+          <div class="lane green" data-lane="3"><div class="laneLabel">L</div></div>
+
+          <div id="hitLine" class="hitLine"></div>
+
+          <div class="hitPads">
+            <div class="pad red" data-pad="0"></div>
+            <div class="pad yellow" data-pad="1"></div>
+            <div class="pad blue" data-pad="2"></div>
+            <div class="pad green" data-pad="3"></div>
+          </div>
+
+          <div id="comboPopup" class="comboPopup hidden"></div>
+
+          <div id="countdown" class="countdown hidden">3</div>
+        </div>
+
+        <div class="footerHints">
+          <div>▶️ Start só habilita após <b>música + beatmap</b> (ou Auto Map).</div>
+
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="main.js"></script>
+</body>
+</html>

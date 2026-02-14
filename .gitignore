@@ -1,0 +1,40 @@
+﻿# Dependencies
+node_modules/
+
+# Caches
+.cache/
+.cache-youtube/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build / coverage
+dist/
+build/
+coverage/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Temporary files
+*.tmp
+
+# Local binaries
+yt-dlp.exe
+
+# Local test media
+test_audio.wav
+test_audio.webm
