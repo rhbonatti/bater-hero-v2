@@ -89,6 +89,8 @@ let stats = {
 let comboFxTier = 0;
 
 const COMBO_FX_CLASSES = ["comboFx25", "comboFx50", "comboFx75", "comboFx100"];
+const COMBO_BODY_CLASSES = ["comboTier1", "comboTier2", "comboTier3", "comboTier4"];
+let overdriveLayer = null;
 
 function ensureLaneLightningDecor() {
   for (const laneEl of lanesEls) {
@@ -104,6 +106,112 @@ function ensureLaneLightningDecor() {
   }
 }
 
+function ensureOverdriveLayer() {
+  if (!els.game) return null;
+  if (overdriveLayer && overdriveLayer.isConnected) return overdriveLayer;
+
+  const layer = document.createElement("div");
+  layer.className = "overdriveLayer";
+  els.game.appendChild(layer);
+  overdriveLayer = layer;
+  return overdriveLayer;
+}
+
+function clearOverdriveLayer() {
+  if (!overdriveLayer) return;
+  overdriveLayer.replaceChildren();
+}
+
+function getLaneCenterX(lane) {
+  const laneEl = lanesEls[lane];
+  if (!laneEl || !els.game) return null;
+  const laneRect = laneEl.getBoundingClientRect();
+  const gameRect = els.game.getBoundingClientRect();
+  return (laneRect.left - gameRect.left) + (laneRect.width * 0.5);
+}
+
+function triggerComboTierEntryFx(tier) {
+  if (tier < 1) return;
+  const layer = ensureOverdriveLayer();
+  if (!layer || !els.game) return;
+
+  const gameW = els.game.clientWidth;
+  const hitY = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hitY")) || 520;
+  const ringCount = tier === 1 ? 1 : tier === 2 ? 2 : tier === 3 ? 3 : 4;
+  const particleCount = tier === 1 ? 12 : tier === 2 ? 18 : tier === 3 ? 26 : 34;
+  const spread = tier === 1 ? 0.24 : tier === 2 ? 0.34 : tier === 3 ? 0.44 : 0.56;
+
+  for (let i = 0; i < ringCount; i++) {
+    const ring = document.createElement("div");
+    ring.className = `odRing odRing--entry t${tier}`;
+    ring.style.left = `${(gameW * 0.5) + (i - Math.floor(ringCount / 2)) * 34}px`;
+    ring.style.top = `${hitY}px`;
+    ring.style.setProperty("--odScale", `${0.95 + i * 0.24 + tier * 0.07}`);
+    ring.style.setProperty("--odDur", `${520 + i * 90 + tier * 65}ms`);
+    layer.appendChild(ring);
+    setTimeout(() => ring.remove(), 900 + i * 120);
+  }
+
+  for (let i = 0; i < particleCount; i++) {
+    const p = document.createElement("div");
+    p.className = `odParticle odParticle--entry t${tier}`;
+    p.style.left = `${gameW * 0.5}px`;
+    p.style.top = `${Math.max(80, hitY - 120)}px`;
+    p.style.setProperty("--dx", `${(Math.random() * gameW * spread) - (gameW * spread * 0.5)}px`);
+    p.style.setProperty("--dy", `${(-120 - Math.random() * (140 + tier * 50))}px`);
+    p.style.setProperty("--odDur", `${420 + Math.round(Math.random() * (300 + tier * 80))}ms`);
+    p.style.setProperty("--rot", `${Math.round(Math.random() * 360)}deg`);
+    layer.appendChild(p);
+    setTimeout(() => p.remove(), 1250);
+  }
+}
+
+function triggerComboTierHitFx(lane, judge) {
+  if (comboFxTier < 1) return;
+  const layer = ensureOverdriveLayer();
+  if (!layer || !els.game) return;
+
+  const tier = comboFxTier;
+  const cx = getLaneCenterX(lane);
+  if (!Number.isFinite(cx)) return;
+  const hitY = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hitY")) || 520;
+  const baseCount = tier === 1 ? 3 : tier === 2 ? 6 : tier === 3 ? 10 : 14;
+  const particleCount = baseCount + (judge === "perfect" ? 4 : judge === "good" ? 2 : 0);
+
+  const ring = document.createElement("div");
+  ring.className = `odRing t${tier}`;
+  ring.style.left = `${cx}px`;
+  ring.style.top = `${hitY}px`;
+  ring.style.setProperty("--odScale", judge === "perfect" ? `${1 + tier * 0.16}` : judge === "good" ? `${0.94 + tier * 0.12}` : `${0.88 + tier * 0.08}`);
+  ring.style.setProperty("--odDur", `${Math.max(240, 440 - tier * 40)}ms`);
+  layer.appendChild(ring);
+  setTimeout(() => ring.remove(), 760);
+
+  if (tier >= 2) {
+    const beam = document.createElement("div");
+    beam.className = `odBeam t${tier}`;
+    beam.style.left = `${cx}px`;
+    beam.style.top = `${Math.max(12, hitY - (220 + tier * 20))}px`;
+    beam.style.height = `${Math.min(500, hitY - 24)}px`;
+    beam.style.setProperty("--odDur", `${220 + tier * 40}ms`);
+    layer.appendChild(beam);
+    setTimeout(() => beam.remove(), 620);
+  }
+
+  for (let i = 0; i < particleCount; i++) {
+    const p = document.createElement("div");
+    p.className = `odParticle t${tier}`;
+    p.style.left = `${cx}px`;
+    p.style.top = `${hitY - 2}px`;
+    p.style.setProperty("--dx", `${(Math.random() * (100 + tier * 26)) - ((100 + tier * 26) / 2)}px`);
+    p.style.setProperty("--dy", `${(-32 - Math.random() * (110 + tier * 28))}px`);
+    p.style.setProperty("--odDur", `${220 + Math.round(Math.random() * (250 + tier * 80))}ms`);
+    p.style.setProperty("--rot", `${Math.round(Math.random() * 360)}deg`);
+    layer.appendChild(p);
+    setTimeout(() => p.remove(), 820);
+  }
+}
+
 function getComboFxTier(combo) {
   if (combo >= 100) return 4;
   if (combo >= 75) return 3;
@@ -114,6 +222,13 @@ function getComboFxTier(combo) {
 
 function syncComboFxByCombo(combo) {
   const nextTier = getComboFxTier(combo);
+  const prevTier = comboFxTier;
+  document.body.classList.remove(...COMBO_BODY_CLASSES);
+  if (nextTier > 0) {
+    document.body.classList.add(COMBO_BODY_CLASSES[nextTier - 1]);
+  }
+  document.body.classList.toggle("overdrive100", nextTier === 4);
+
   if (!els.game) {
     comboFxTier = nextTier;
     return;
@@ -122,6 +237,10 @@ function syncComboFxByCombo(combo) {
   els.game.classList.remove(...COMBO_FX_CLASSES);
   if (nextTier > 0) {
     els.game.classList.add(COMBO_FX_CLASSES[nextTier - 1]);
+  }
+  clearOverdriveLayer();
+  if (nextTier > prevTier && nextTier > 0) {
+    triggerComboTierEntryFx(nextTier);
   }
   comboFxTier = nextTier;
 }
@@ -255,6 +374,7 @@ function resetRunState() {
   rafId = null;
   comboFxTier = -1;
   syncComboFxByCombo(0);
+  clearOverdriveLayer();
 
   els.timeFill.style.width = "0%";
   els.timeText.textContent = `0:00 / ${audioBuffer ? fmtTime(audioBuffer.duration) : "0:00"}`;
@@ -425,6 +545,7 @@ function triggerHitVisual(lane, judge) {
 
   setTimeout(() => burst.remove(), 260);
   setTimeout(() => ring.remove(), 320);
+  triggerComboTierHitFx(lane, judge);
 }
 
 function animateHitNote(note, judge) {
@@ -469,7 +590,7 @@ function addScore(judge) {
 
 function showComboPopup(num) {
   const el = els.comboPopup;
-  el.textContent = `Combo ${num}x!`;
+  el.textContent = num >= 100 ? `OVERDRIVE ${num}x!` : `Combo ${num}x!`;
   el.className = `comboPopup show c${num}`;
   
   // Reflow to restart animation if needed, though usually milestones are spaced out
@@ -619,6 +740,7 @@ function finishSong() {
   rafId = null;
   comboFxTier = -1;
   syncComboFxByCombo(0);
+  clearOverdriveLayer();
 
   // any remaining active notes count as miss
   for (const n of activeNotes.values()) {
